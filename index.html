@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>断捨離カウンター - 階層管理版</title>
+    <!-- PWA Meta Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="断捨離">
+    <link rel="apple-touch-icon" href="https://via.placeholder.com/192/4f46e5/ffffff?text=%E6%8D%A8">
+    <link rel="manifest"
+        href="data:application/manifest+json,{%22name%22:%22%E6%96%AD%E6%8D%A8%E9%9B%A2%E3%82%AB%E3%82%A6%E3%83%B3%E3%82%BF%E3%83%BC%22,%22short_name%22:%22%E6%96%AD%E6%8D%A8%E9%9B%A2%22,%22start_url%22:%22.%22,%22display%22:%22standalone%22,%22background_color%22:%22%23f8fafc%22,%22theme_color%22:%22%234f46e5%22,%22icons%22:[{%22src%22:%22https://via.placeholder.com/192/4f46e5/ffffff?text=%E6%8D%A8%22,%22sizes%22:%22192x192%22,%22type%22:%22image/png%22}]}">
+
+    <!-- Tailwind CSS (CDN) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue.js 3 (CDN) -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+            /* iPhoneのセーフエリア対応 */
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        .btn-press:active {
+            transform: scale(0.95);
+        }
+
+        [v-cloak] {
+            display: none;
+        }
+
+        .grid-layout {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1rem;
+        }
+    </style>
+</head>
+
+<body class="text-slate-800 pb-20">
+
+    <div id="app" v-cloak class="max-w-md mx-auto px-4 pt-8">
+
+        <!-- ヘッダー / 合計スコア -->
+        <header class="mb-8 text-center sticky top-0 bg-slate-50/80 backdrop-blur-md py-4 z-10 rounded-b-2xl shadow-sm">
+            <h1 class="text-sm font-semibold text-slate-500 uppercase tracking-widest mb-1">Total Discarded</h1>
+            <div class="text-5xl font-bold text-indigo-600 tabular-nums">
+                {{ totalDiscarded }} <span class="text-xl text-slate-400">着 / 個</span>
+            </div>
+            <p class="mt-2 text-xs text-slate-400 italic">「捨てる」は、新しい自分への投資です。</p>
+        </header>
+
+        <!-- メイン画面 (2x2 グリッド) -->
+        <main v-if="currentView === 'root'" class="space-y-6">
+            <div class="grid-layout">
+                <button v-for="(group, id) in groups" :key="id" @click="openGroup(id)"
+                    class="aspect-square rounded-[2rem] p-6 flex flex-col items-center justify-center transition-all shadow-sm border-2 btn-press"
+                    :class="isGroupAlert(id) ? 'bg-red-50 border-red-200 text-red-600' : 'bg-white border-white text-slate-700'">
+                    <span class="text-3xl mb-2">{{ groupIcons[id] }}</span>
+                    <span class="font-bold text-lg mb-1">{{ group.name }}</span>
+                    <div class="text-xs opacity-60 tabular-nums">
+                        {{ getGroupTotal(id) }} / {{ getGroupLimit(id) }}
+                    </div>
+                </button>
+            </div>
+        </main>
+
+        <!-- グループ詳細詳細画面 -->
+        <section v-else class="space-y-4">
+            <div class="flex items-center gap-4 mb-6">
+                <button @click="currentView = 'root'"
+                    class="p-3 bg-white rounded-xl shadow-sm border border-slate-100 btn-press">
+                    ←
+                </button>
+                <h2 class="text-2xl font-bold text-slate-800">{{ groups[currentView].name }}</h2>
+            </div>
+
+            <div v-for="(item, index) in groups[currentView].categories" :key="index"
+                class="p-4 rounded-2xl shadow-sm transition-all duration-300 border border-slate-100 flex items-center justify-between"
+                :class="item.current_count > item.limit_count ? 'bg-red-50 border-red-200' : 'bg-white'">
+
+                <div class="flex-1">
+                    <h2 class="font-bold text-lg"
+                        :class="item.current_count > item.limit_count ? 'text-red-600' : 'text-slate-700'">
+                        {{ item.name || '未設定' }}
+                    </h2>
+                    <div class="flex items-center gap-2 mt-1">
+                        <span class="text-2xl font-bold tabular-nums"
+                            :class="item.current_count > item.limit_count ? 'text-red-700' : 'text-slate-900'">
+                            {{ item.current_count }}
+                        </span>
+                        <span class="text-slate-400">/</span>
+                        <span class="text-slate-500 text-sm tabular-nums">上限 {{ item.limit_count }}</span>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <button @click="discard(index)"
+                        class="btn-press h-12 w-16 bg-white border-2 border-indigo-600 text-indigo-600 rounded-xl font-bold shadow-sm flex flex-col items-center justify-center">
+                        <span class="text-xs uppercase tracking-tighter mb-0.5">Discard</span>
+                        <span class="text-xl">捨</span>
+                    </button>
+                    <button @click="add(index)"
+                        class="btn-press h-12 w-12 bg-indigo-600 text-white rounded-xl font-bold shadow-md flex items-center justify-center text-2xl">
+                        ＋
+                    </button>
+                </div>
+            </div>
+
+            <!-- カテゴリ管理ボタン -->
+            <button @click="showModal = true"
+                class="w-full py-4 rounded-2xl border-2 border-dashed border-slate-200 text-slate-400 font-medium hover:border-indigo-300 hover:text-indigo-400 transition-colors">
+                ＋ カテゴリの編集
+            </button>
+        </section>
+
+        <!-- 設定・バックアップ (トップ画面時のみ表示) -->
+        <footer v-if="currentView === 'root'" class="mt-12 pt-8 border-t border-slate-200 space-y-6">
+            <div class="grid grid-cols-2 gap-4">
+                <button @click="exportData"
+                    class="py-3 px-4 bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold btn-press">
+                    📦 データ書き出し
+                </button>
+                <label
+                    class="py-3 px-4 bg-slate-200 text-slate-700 rounded-xl text-sm font-semibold btn-press text-center cursor-pointer">
+                    📥 データ読み込み
+                    <input type="file" class="hidden" @change="importData" accept=".json">
+                </label>
+            </div>
+            <p class="text-[10px] text-slate-400 text-center uppercase tracking-widest">Lifetime Minimalist Support v2.5
+                PWA</p>
+        </footer>
+
+        <!-- 編集モーダル -->
+        <div v-if="showModal"
+            class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-4">
+            <div class="bg-white w-full max-w-sm rounded-[2rem] p-6 shadow-2xl transition-all">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-xl font-bold text-slate-800">{{ groups[currentView].name }} の管理</h3>
+                    <button @click="showModal = false" class="text-slate-400 text-2xl">✕</button>
+                </div>
+
+                <div class="space-y-4 max-h-[60vh] overflow-y-auto mb-6 pr-1">
+                    <div v-for="(item, index) in groups[currentView].categories" :key="index"
+                        class="p-4 bg-slate-50 rounded-2xl flex items-center gap-3">
+                        <div class="flex-1 space-y-2">
+                            <input v-model="item.name" type="text"
+                                class="w-full bg-transparent font-bold border-b border-slate-200 focus:border-indigo-500 outline-none px-1"
+                                placeholder="例: Tシャツ">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs text-slate-400 whitespace-nowrap">上限数:</span>
+                                <input v-model.number="item.limit_count" type="number"
+                                    class="w-16 bg-white border border-slate-200 rounded-lg px-2 py-1 text-sm outline-none">
+                            </div>
+                        </div>
+                        <button @click="removeCategory(index)" class="text-red-400 p-2 hover:bg-red-50 rounded-full">
+                            🗑️
+                        </button>
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <button @click="addNewCategory"
+                        class="w-full py-3 bg-indigo-50 text-indigo-600 rounded-2xl font-bold btn-press">
+                        ＋ 新しいカテゴリ
+                    </button>
+                    <button @click="showModal = false"
+                        class="w-full py-3 bg-indigo-600 text-white rounded-2xl font-bold btn-press">
+                        設定を完了する
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // PWA Service Worker 登録 (1つのファイルで完結させるための擬似的な登録)
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                const blob = new Blob([`self.addEventListener('fetch', function(e) { e.respondWith(fetch(e.request)); });`], { type: 'text/javascript' });
+                navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(() => { });
+            });
+        }
+
+        const { createApp, ref, computed, watch, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const storageKey = 'danshari_app_v2';
+                const totalDiscarded = ref(0);
+                const currentView = ref('root'); // 'root', 'tops', 'bottoms', 'usage', 'others'
+                const showModal = ref(false);
+
+                const groupIcons = {
+                    tops: '👕',
+                    bottoms: '👖',
+                    usage: '💼',
+                    others: '👟'
+                };
+
+                const groups = ref({
+                    tops: { name: 'トップス', categories: [] },
+                    bottoms: { name: 'ボトムス', categories: [] },
+                    usage: { name: '用途別', categories: [] },
+                    others: { name: '他服飾品', categories: [] }
+                });
+
+                // ロード
+                const load = () => {
+                    const saved = localStorage.getItem(storageKey);
+                    if (saved) {
+                        try {
+                            const parsed = JSON.parse(saved);
+                            groups.value = parsed.groups;
+                            totalDiscarded.value = parsed.totalDiscarded || 0;
+                        } catch (e) { console.error('Data corrupted'); }
+                    } else {
+                        // マイグレーション用または初期値
+                        const v1Data = localStorage.getItem('danshari_app_data');
+                        if (v1Data) {
+                            try {
+                                const parsed = JSON.parse(v1Data);
+                                groups.value.tops.categories = parsed.categories || [];
+                                totalDiscarded.value = parsed.totalDiscarded || 0;
+                                alert('旧データを「トップス」に移行しました。');
+                            } catch (e) { }
+                        } else {
+                            // デフォルト
+                            groups.value.tops.categories = [{ name: 'Tシャツ', current_count: 0, limit_count: 10 }];
+                        }
+                    }
+                };
+
+                // 保存
+                const save = () => {
+                    localStorage.setItem(storageKey, JSON.stringify({
+                        groups: groups.value,
+                        totalDiscarded: totalDiscarded.value
+                    }));
+                };
+
+                watch([groups, totalDiscarded], save, { deep: true });
+
+                const openGroup = (id) => {
+                    currentView.value = id;
+                };
+
+                const add = (index) => {
+                    groups.value[currentView.value].categories[index].current_count++;
+                };
+
+                const discard = (index) => {
+                    const item = groups.value[currentView.value].categories[index];
+                    if (item.current_count > 0) {
+                        item.current_count--;
+                        totalDiscarded.value++;
+                    }
+                };
+
+                const addNewCategory = () => {
+                    groups.value[currentView.value].categories.push({ name: '', current_count: 0, limit_count: 5 });
+                };
+
+                const removeCategory = (index) => {
+                    if (confirm('このカテゴリを削除しますか？')) {
+                        groups.value[currentView.value].categories.splice(index, 1);
+                    }
+                };
+
+                // グループサマリー用
+                const getGroupTotal = (id) => groups.value[id].categories.reduce((acc, c) => acc + c.current_count, 0);
+                const getGroupLimit = (id) => groups.value[id].categories.reduce((acc, c) => acc + c.limit_count, 0);
+                const isGroupAlert = (id) => groups.value[id].categories.some(c => c.current_count > c.limit_count);
+
+                // バックアップ
+                const exportData = () => {
+                    const blob = new Blob([JSON.stringify({ groups: groups.value, totalDiscarded: totalDiscarded.value }, null, 2)], { type: 'application/json' });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = `danshari_v2_backup_${new Date().toISOString().split('T')[0]}.json`;
+                    a.click();
+                };
+
+                const importData = (event) => {
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        try {
+                            const imported = JSON.parse(e.target.result);
+                            if (confirm('復元しますか？')) {
+                                groups.value = imported.groups;
+                                totalDiscarded.value = imported.totalDiscarded;
+                            }
+                        } catch (err) { alert('不正なファイルです'); }
+                    };
+                    if (event.target.files[0]) reader.readAsText(event.target.files[0]);
+                };
+
+                onMounted(load);
+
+                return {
+                    groups, totalDiscarded, currentView, showModal, groupIcons,
+                    openGroup, add, discard, addNewCategory, removeCategory,
+                    getGroupTotal, getGroupLimit, isGroupAlert, exportData, importData
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+
+</html>
